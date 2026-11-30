@@ -60,6 +60,8 @@ interface Props {
   eventName: string;
   eventDate: string;
   expenses: Expense[];
+  /** Lucro estimado do evento (valor fechado − despesas). */
+  profit: number;
   /** Nomes sugeridos em "quem pagou" (equipe do evento). */
   peopleSuggestions: string[];
   onChanged: () => Promise<void> | void;
@@ -70,9 +72,11 @@ export function EventExpenses({
   eventName,
   eventDate,
   expenses,
+  profit,
   peopleSuggestions,
   onChanged,
 }: Props) {
+  const profitShare = Math.round((profit / 2) * 100) / 100;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [saving, setSaving] = useState(false);
@@ -310,6 +314,24 @@ export function EventExpenses({
                         </span>
                       </li>
                     ))}
+                    <li className="space-y-1 bg-slate-50 px-3 py-2.5 text-sm">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-600">Reembolso</span>
+                        <span className="font-semibold text-slate-800">{formatCurrency(value)}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-600">
+                          + {profitShare >= 0 ? 'Lucro' : 'Prejuízo'} do evento (dividido por 2)
+                        </span>
+                        <span className={`font-semibold ${profitShare >= 0 ? 'text-success' : 'text-destructive'}`}>
+                          {formatCurrency(profitShare)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 border-t border-border pt-1.5">
+                        <span className="font-bold text-slate-900">Total para {person}</span>
+                        <span className="font-bold text-slate-900">{formatCurrency(value + profitShare)}</span>
+                      </div>
+                    </li>
                   </ul>
                 )}
                 <div className="border-t border-border p-2">

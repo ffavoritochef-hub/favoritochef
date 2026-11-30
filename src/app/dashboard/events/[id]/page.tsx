@@ -1226,6 +1226,7 @@ export default function EventDetailPage() {
                 eventName={event.name}
                 eventDate={event.date}
                 expenses={expenses}
+                profit={totals.profit}
                 peopleSuggestions={employees.map((e) => e.name).filter(Boolean)}
                 onChanged={() => fetchAll(true)}
               />
