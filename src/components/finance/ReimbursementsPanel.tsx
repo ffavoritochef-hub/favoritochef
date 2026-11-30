@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { isPending } from '@/lib/expenses';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, ChevronDown, Wallet } from 'lucide-react';
+import { CheckCircle2, Minus, Plus, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 
 type Tx = {
@@ -17,7 +17,7 @@ type Tx = {
   status: string | null;
   paid_by?: string | null;
   event_id?: string | null;
-  event?: { name?: string | null } | null;
+  event?: { name?: string | null; agreed_value?: number | null } | null;
 };
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -34,6 +34,23 @@ export function ReimbursementsPanel({
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  // Lucro estimado por evento = valor fechado − todas as despesas do evento
+  // (mesma conta da tela do evento).
+  const eventProfit = useMemo(() => {
+    const info = new Map<string, { name: string; agreed: number; expenses: number }>();
+    transactions.forEach((t) => {
+      if (!t.event_id) return;
+      const cur = info.get(t.event_id) || {
+        name: t.event?.name || 'Evento',
+        agreed: Number(t.event?.agreed_value || 0),
+        expenses: 0,
+      };
+      if (t.type === 'payable') cur.expenses += Number(t.amount || 0);
+      info.set(t.event_id, cur);
+    });
+    return info;
+  }, [transactions]);
+
   const groups = useMemo(() => {
     const map = new Map<string, Tx[]>();
     transactions
@@ -43,13 +60,23 @@ export function ReimbursementsPanel({
         map.set(k, [...(map.get(k) || []), t]);
       });
     return [...map.entries()]
-      .map(([person, items]) => ({
-        person,
-        items: items.sort((a, b) => (a.date < b.date ? -1 : 1)),
-        total: items.reduce((s, t) => s + Number(t.amount || 0), 0),
-      }))
+      .map(([person, items]) => {
+        const eventIds = [...new Set(items.map((t) => t.event_id).filter(Boolean))] as string[];
+        const shares = eventIds.map((id) => {
+          const e = eventProfit.get(id)!;
+          const share = Math.round(((e.agreed - e.expenses) / 2) * 100) / 100;
+          return { id, name: e.name, share };
+        });
+        return {
+          person,
+          items: items.sort((a, b) => (a.date < b.date ? -1 : 1)),
+          total: items.reduce((s, t) => s + Number(t.amount || 0), 0),
+          shares,
+          profitShare: shares.reduce((s, x) => s + x.share, 0),
+        };
+      })
       .sort((a, b) => b.total - a.total);
-  }, [transactions]);
+  }, [transactions, eventProfit]);
 
   if (groups.length === 0) return null;
   const total = groups.reduce((s, g) => s + g.total, 0);
@@ -93,9 +120,9 @@ export function ReimbursementsPanel({
                   onClick={() => setOpen(expanded ? null : g.person)}
                   className="flex flex-1 min-w-0 items-center gap-2 text-left"
                 >
-                  <ChevronDown
-                    className={`size-4 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
-                  />
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-warning/40 text-warning">
+                    {expanded ? <Minus className="size-4" /> : <Plus className="size-4" />}
+                  </span>
                   <span className="min-w-0">
                     <span className="block font-semibold text-slate-900 truncate">
                       Devolver para {g.person}
@@ -155,6 +182,29 @@ export function ReimbursementsPanel({
                       </Button>
                     </li>
                   ))}
+                  <li className="space-y-1 bg-slate-50 px-3 py-2.5 text-sm">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-600">Reembolso</span>
+                      <span className="font-semibold text-slate-800">{brl(g.total)}</span>
+                    </div>
+                    {g.shares.map((s) => (
+                      <div key={s.id} className="flex justify-between gap-2">
+                        <span className="min-w-0 text-slate-600">
+                          + {s.share >= 0 ? 'Lucro' : 'Prejuízo'} (dividido por 2) ·{' '}
+                          <Link href={`/dashboard/events/${s.id}`} className="text-primary font-semibold hover:underline">
+                            {s.name}
+                          </Link>
+                        </span>
+                        <span className={`shrink-0 font-semibold ${s.share >= 0 ? 'text-success' : 'text-destructive'}`}>
+                          {brl(s.share)}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-2 border-t border-border pt-1.5">
+                      <span className="font-bold text-slate-900">Total para {g.person}</span>
+                      <span className="font-bold text-slate-900">{brl(g.total + g.profitShare)}</span>
+                    </div>
+                  </li>
                 </ul>
               )}
             </div>

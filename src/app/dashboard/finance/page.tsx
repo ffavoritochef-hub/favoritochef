@@ -65,7 +65,7 @@ export default function FinancePage() {
       setLoading(true);
       const { data, error } = await supabase
         .from('finance_transactions')
-        .select('*, event:events(name, client:clients(name))')
+        .select('*, event:events(name, agreed_value, client:clients(name))')
         .order('date', { ascending: false });
 
       if (error) throw error;
