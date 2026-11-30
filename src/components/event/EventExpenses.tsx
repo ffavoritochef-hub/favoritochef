@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { CheckCircle2, Pencil, PlusCircle, Receipt, Trash2, Wallet } from 'lucide-react';
+import { CheckCircle2, Minus, Pencil, Plus, PlusCircle, Receipt, Trash2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 
 const formatCurrency = (value: number) =>
@@ -79,6 +79,7 @@ export function EventExpenses({
   const [toDelete, setToDelete] = useState<Expense | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [lastPayer, setLastPayer] = useState('');
+  const [openPerson, setOpenPerson] = useState<string | null>(null);
 
   const emptyForm = (): Form => ({
     description: '',
@@ -267,24 +268,65 @@ export function EventExpenses({
             <Wallet className="size-4 text-warning" />
             A reembolsar: {formatCurrency(reimburse.total)}
           </p>
-          {reimburse.byPerson.map(([person, value]) => (
-            <div key={person} className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-slate-700 min-w-0 truncate">
-                <span className="font-semibold">{person}</span> pagou do próprio bolso{' '}
-                <span className="font-bold text-warning">{formatCurrency(value)}</span>
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => reimburseAll(person)}
-                className="h-8 shrink-0 rounded-lg border-success/30 text-success hover:bg-success hover:text-white"
-              >
-                <CheckCircle2 className="size-4" />
-                Reembolsei
-              </Button>
-            </div>
-          ))}
+          {reimburse.byPerson.map(([person, value]) => {
+            const expanded = openPerson === person;
+            const items = expenses.filter((e) => e.paid_by === person && isPending(e.status));
+            return (
+              <div key={person} className="rounded-xl border border-warning/25 bg-white">
+                <div className="flex items-center gap-2 p-2.5 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => setOpenPerson(expanded ? null : person)}
+                    aria-expanded={expanded}
+                    aria-label={expanded ? `Esconder despesas de ${person}` : `Ver despesas de ${person}`}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-warning/40 text-warning hover:bg-warning/10"
+                  >
+                    {expanded ? <Minus className="size-4" /> : <Plus className="size-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPerson(expanded ? null : person)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <span className="block font-semibold text-slate-800 truncate">{person}</span>
+                    <span className="block text-xs text-slate-500">
+                      pagou do próprio bolso · {items.length} despesa{items.length === 1 ? '' : 's'}
+                    </span>
+                  </button>
+                  <span className="shrink-0 font-bold text-warning">{formatCurrency(value)}</span>
+                </div>
+                {expanded && (
+                  <ul className="divide-y divide-border border-t border-border">
+                    {items.map((e) => (
+                      <li key={e.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-slate-800 break-words">
+                            {e.description || 'Sem descrição'}
+                          </p>
+                          <p className="text-xs text-slate-500">{formatDateBR(e.date)}</p>
+                        </div>
+                        <span className="shrink-0 font-semibold text-slate-800">
+                          {formatCurrency(Number(e.amount || 0))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="border-t border-border p-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => reimburseAll(person)}
+                    className="h-8 w-full rounded-lg border-success/30 text-success hover:bg-success hover:text-white"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Reembolsei {formatCurrency(value)} para {person}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
