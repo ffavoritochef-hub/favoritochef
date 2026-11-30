@@ -132,6 +132,7 @@ export default function FinancePage() {
   // Resumo do que está filtrado: realizado x pendente.
   const cashFlow = useMemo(() => {
     const acc = { received: 0, paid: 0, toReceive: 0, toPay: 0, toReimburse: 0 };
+    const byPerson = new Map<string, number>();
     filtered.forEach((t) => {
       const v = Number(t.amount || 0);
       const pending = isPending(t.status);
@@ -140,12 +141,17 @@ export default function FinancePage() {
         else acc.received += v;
       } else if (pending) {
         acc.toPay += v;
-        if (t.paid_by) acc.toReimburse += v;
+        if (t.paid_by) {
+          acc.toReimburse += v;
+          const name = t.paid_by.trim();
+          byPerson.set(name, (byPerson.get(name) || 0) + v);
+        }
       } else {
         acc.paid += v;
       }
     });
-    return { ...acc, balance: acc.received - acc.paid };
+    const reimburseByPerson = [...byPerson.entries()].sort((a, b) => b[1] - a[1]);
+    return { ...acc, reimburseByPerson, balance: acc.received - acc.paid };
   }, [filtered]);
 
   const hasFilter = !!(search || month || typeFilter !== 'all' || statusFilter !== 'all');
@@ -217,6 +223,20 @@ export default function FinancePage() {
                     {brl(cashFlow.toReimburse)} a reembolsar (ver)
                   </button>
                 )}
+                {cashFlow.reimburseByPerson.map(([person, value]) => (
+                  <button
+                    key={person}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter('reembolsar');
+                      setSearch(person);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 pl-2 text-warning hover:underline"
+                  >
+                    <span className="truncate">↳ {person}</span>
+                    <span className="shrink-0">{brl(value)}</span>
+                  </button>
+                ))}
               </p>
             )}
           </CardContent>
