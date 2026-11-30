@@ -465,10 +465,8 @@ export default function EventDetailPage() {
           }`,
           amount: payload.amount,
           date: payload.payment_date,
-          status:
-            payload.status === 'Recebido'
-              ? 'recebido'
-              : 'pendente',
+          // O banco (finance_transactions_status_check) só aceita 'pago'/'pendente'.
+          status: payload.status === 'Recebido' ? 'pago' : 'pendente',
           event_id: eventId,
         };
         if (editingPayment?.register_in_finance) {

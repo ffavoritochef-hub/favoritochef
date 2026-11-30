@@ -297,7 +297,7 @@ export default function EditTransactionPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setFormData({ ...formData, status: isReceivable ? 'recebido' : 'pago' })}
+                    onClick={() => setFormData({ ...formData, status: 'pago' })}
                     className={`h-auto py-3 sm:py-4 border-2 transition-all ${
                       (formData.status === 'pago' || formData.status === 'recebido')
                         ? isReceivable
