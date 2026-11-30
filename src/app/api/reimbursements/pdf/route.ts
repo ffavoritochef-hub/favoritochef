@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/server-supabase';
+import { getAdminTenant } from '@/lib/admin-tenant';
 import { buildReimbursementPdf, type ReimbursementStatement } from '@/lib/reimbursement-pdf';
 
 export const dynamic = 'force-dynamic';
@@ -18,16 +19,7 @@ export async function GET(req: Request) {
   const person = (new URL(req.url).searchParams.get('person') || '').trim();
   if (!person || person.length > 120) return NextResponse.json({ error: 'Informe a pessoa.' }, { status: 400 });
 
-  // Dono ou admin do buffet
-  const [{ data: own }, { data: member }] = await Promise.all([
-    db.from('tenants').select('id, name, primary_color').eq('owner_id', user.id).maybeSingle(),
-    db.from('tenant_members').select('tenant_id, role, active').eq('user_id', user.id).maybeSingle(),
-  ]);
-  let tenant = own as { id: string; name: string; primary_color: string | null } | null;
-  if (!tenant && member?.active && member.role === 'admin') {
-    const { data } = await db.from('tenants').select('id, name, primary_color').eq('id', member.tenant_id).maybeSingle();
-    tenant = data as typeof tenant;
-  }
+  const tenant = await getAdminTenant(db, user);
   if (!tenant) return NextResponse.json({ error: 'Só o dono ou um administrador pode gerar este PDF.' }, { status: 403 });
 
   try {

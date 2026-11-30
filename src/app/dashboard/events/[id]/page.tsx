@@ -57,7 +57,11 @@ import {
   DollarSign,
   CalendarClock,
   X,
+  Share2,
+  Loader2,
 } from 'lucide-react';
+import { useTenant } from '@/contexts/TenantContext';
+import { pdfSlug, sharePdf } from '@/lib/share-pdf';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -149,6 +153,9 @@ export default function EventDetailPage() {
 
   const [loading, setLoading] = useState(true);
   const [event, setEvent] = useState<any>(null);
+  const { role } = useTenant();
+  const isAdmin = role === 'owner' || role === 'admin';
+  const [sharingSummary, setSharingSummary] = useState(false);
 
   const [payments, setPayments] = useState<Payment[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
@@ -271,6 +278,32 @@ export default function EventDetailPage() {
       profit,
     };
   }, [event, payments, expenses]);
+
+  /** PDF com recebimentos, despesas (caixa / próprio bolso), lucro e divisão por 2. */
+  async function shareSummaryPdf() {
+    if (!event) return;
+    setSharingSummary(true);
+    try {
+      const text = [
+        `Resumo do evento - ${event.name}`,
+        `Valor fechado: ${formatCurrency(totals.agreed)}`,
+        `Despesas: ${formatCurrency(totals.totalExpenses)}`,
+        `${totals.profit >= 0 ? 'Lucro' : 'Prejuízo'}: ${formatCurrency(totals.profit)}`,
+        `Lucro dividido por 2: ${formatCurrency(Math.round((totals.profit / 2) * 100) / 100)}`,
+      ].join('\n');
+      const r = await sharePdf(
+        `/api/events/${eventId}/summary-pdf`,
+        `resumo-${pdfSlug(event.name || 'evento')}.pdf`,
+        `Resumo do evento - ${event.name}`,
+        text,
+      );
+      if (r === 'downloaded') toast.success('PDF baixado. Anexe o arquivo na conversa do WhatsApp.');
+    } catch (e: any) {
+      toast.error(e.message || 'Falha ao gerar o PDF.');
+    } finally {
+      setSharingSummary(false);
+    }
+  }
 
   // Abate o total recebido das parcelas pela ordem de vencimento.
   const schedule = useMemo(() => {
@@ -1163,6 +1196,18 @@ export default function EventDetailPage() {
                 Comparativo do valor fechado com despesas vinculadas ao evento.
               </CardDescription>
             </div>
+            {isAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sharingSummary}
+                onClick={shareSummaryPdf}
+                className="mt-3 h-10 w-full sm:w-auto rounded-xl border-[#25D366]/40 font-semibold text-[#128C7E] hover:bg-[#25D366] hover:text-white"
+              >
+                {sharingSummary ? <Loader2 className="size-4 animate-spin" /> : <Share2 className="size-4" />}
+                PDF do resumo / WhatsApp
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="px-5 sm:px-8 py-5 sm:py-6 space-y-5 lg:px-5 lg:py-3.5">
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
