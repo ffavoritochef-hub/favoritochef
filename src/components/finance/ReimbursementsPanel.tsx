@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { isPending } from '@/lib/expenses';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, Minus, Plus, Wallet } from 'lucide-react';
+import { CheckCircle2, Loader2, Minus, Plus, Share2, Wallet } from 'lucide-react';
+import { useTenant } from '@/contexts/TenantContext';
+import { authFetch } from '@/lib/api-client';
 import { toast } from 'sonner';
 
 type Tx = {
@@ -33,6 +35,53 @@ export function ReimbursementsPanel({
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const { role } = useTenant();
+  const isAdmin = role === 'owner' || role === 'admin';
+
+  /** Gera o PDF (reembolso + lucro) e abre o compartilhar do celular (WhatsApp). */
+  async function sharePdf(g: { person: string; total: number; profitShare: number }) {
+    setSharing(g.person);
+    try {
+      const res = await authFetch(`/api/reimbursements/pdf?person=${encodeURIComponent(g.person)}`);
+      if (!res.ok) {
+        let msg = 'Falha ao gerar o PDF.';
+        try { msg = (await res.json()).error || msg; } catch {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const slug = g.person.normalize('NFD').replace(/[^\w]+/g, '-').replace(/-+$/, '').toLowerCase();
+      const file = new File([blob], `reembolso-lucro-${slug}.pdf`, { type: 'application/pdf' });
+      const text = [
+        `Reembolso + Lucro - ${g.person}`,
+        `Reembolso: ${brl(g.total)}`,
+        `Lucro (dividido por 2): ${brl(g.profitShare)}`,
+        `Total a receber: ${brl(g.total + g.profitShare)}`,
+      ].join('\n');
+
+      if (typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: `Reembolso + Lucro - ${g.person}`, text });
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') return; // usuário cancelou
+        }
+      }
+      // Sem compartilhar arquivo (ex.: computador): baixa o PDF e abre o WhatsApp com o resumo.
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      window.open(`https://wa.me/?text=${encodeURIComponent(text + '\n\n(PDF em anexo)')}`, '_blank');
+      toast.success('PDF baixado. Anexe o arquivo na conversa do WhatsApp.');
+    } catch (e: any) {
+      toast.error(e.message || 'Falha ao gerar o PDF.');
+    } finally {
+      setSharing(null);
+    }
+  }
 
   // Lucro estimado por evento = valor fechado − todas as despesas do evento
   // (mesma conta da tela do evento).
@@ -133,6 +182,20 @@ export function ReimbursementsPanel({
                   </span>
                 </button>
                 <span className="font-bold text-warning">{brl(g.total)}</span>
+                {isAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={sharing !== null}
+                    onClick={() => sharePdf(g)}
+                    className="h-9 rounded-lg border-[#25D366]/40 text-[#128C7E] hover:bg-[#25D366] hover:text-white"
+                    aria-label={`Gerar PDF de ${g.person} e compartilhar no WhatsApp`}
+                  >
+                    {sharing === g.person ? <Loader2 className="size-4 animate-spin" /> : <Share2 className="size-4" />}
+                    PDF / WhatsApp
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
