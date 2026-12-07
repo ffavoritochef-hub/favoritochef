@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
+  DEFAULT_MENU_NOTES,
   MENU_CATEGORIES,
   type MenuCategory,
   type MenuItem,
@@ -11,11 +12,13 @@ import {
   normalizeMenu,
 } from '@/lib/event-menu';
 import { pdfSlug, sharePdf } from '@/lib/share-pdf';
+import { formatMoneyInput, parseMoney } from '@/lib/expenses';
+import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ChevronDown, ChevronUp, Loader2, Plus, Share2, UtensilsCrossed, X } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronUp, HardHat, Loader2, Plus, Save, Share2, UtensilsCrossed, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface Props {
@@ -23,7 +26,18 @@ interface Props {
   eventName: string;
   clientName?: string | null;
   initialMenu: unknown;
+  initialNotes?: string | null;
+  initialExtraHour?: number | null;
+  /** Equipe e parcelas já cadastradas no evento (vão para o PDF). */
+  teamCount: number;
+  installmentsCount: number;
+  agreedValue: number;
+  onOpenSchedule: () => void;
 }
+
+const textareaCls =
+  'w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
+const formatCurrency = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const categoryTone: Record<MenuCategory, string> = {
   Entradas: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -32,12 +46,53 @@ const categoryTone: Record<MenuCategory, string> = {
 };
 
 /** Cardápio do buffet do evento por categoria + PDF da proposta para WhatsApp. */
-export function EventMenu({ eventId, eventName, clientName, initialMenu }: Props) {
+export function EventMenu({
+  eventId,
+  eventName,
+  clientName,
+  initialMenu,
+  initialNotes,
+  initialExtraHour,
+  teamCount,
+  installmentsCount,
+  agreedValue,
+  onOpenSchedule,
+}: Props) {
   const [items, setItems] = useState<MenuItem[]>(() => normalizeMenu(initialMenu));
   const [category, setCategory] = useState<MenuCategory>(MENU_CATEGORIES[0]);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
+  // Evento sem frases ainda: já sugere as padrão (salvas ao gerar o PDF ou no botão Salvar).
+  const savedNotes = initialNotes ?? null;
+  const savedHour = Number(initialExtraHour || 0);
+  const [notes, setNotes] = useState(savedNotes ?? DEFAULT_MENU_NOTES);
+  const [extraHour, setExtraHour] = useState(formatMoneyInput(savedHour));
+  const [saved, setSaved] = useState({ notes: savedNotes, hour: savedHour });
+  const [savingInfo, setSavingInfo] = useState(false);
+  const infoDirty = notes.trim() !== (saved.notes ?? '').trim() || parseMoney(extraHour) !== saved.hour;
+
+  async function saveInfo(silent = false) {
+    const next = { notes: notes.trim() || null, hour: parseMoney(extraHour) };
+    setSavingInfo(true);
+    const { error } = await supabase
+      .from('events')
+      .update({ menu_notes: next.notes, extra_hour_value: next.hour || null })
+      .eq('id', eventId);
+    setSavingInfo(false);
+    if (error) {
+      toast.error(
+        missingMenuColumn(error.message)
+          ? 'Falta aplicar a migração 0019 (dados da proposta de cardápio) no Supabase.'
+          : 'Erro ao salvar: ' + error.message,
+      );
+      return false;
+    }
+    setSaved({ notes: next.notes, hour: next.hour });
+    setExtraHour(formatMoneyInput(next.hour));
+    if (!silent) toast.success('Dados da proposta salvos.');
+    return true;
+  }
 
   async function save(next: MenuItem[]) {
     const prev = items;
@@ -91,6 +146,7 @@ export function EventMenu({ eventId, eventName, clientName, initialMenu }: Props
     }
     setSharing(true);
     try {
+      if (infoDirty && !(await saveInfo(true))) return;
       const text = [
         `Proposta de cardápio - ${eventName}`,
         clientName ? `Cliente: ${clientName}` : '',
@@ -237,6 +293,68 @@ export function EventMenu({ eventId, eventName, clientName, initialMenu }: Props
             })}
           </div>
         )}
+
+        <div className="rounded-2xl border border-border bg-slate-50/50 p-4 space-y-4">
+          <p className="text-sm font-bold text-slate-700 uppercase tracking-wider">Dados da proposta</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="extra_hour">Valor da hora adicional (R$)</Label>
+              <Input
+                id="extra_hour"
+                inputMode="decimal"
+                placeholder="Ex.: 300,00"
+                value={extraHour}
+                onChange={(e) => setExtraHour(e.target.value)}
+                className="h-11 rounded-xl bg-white lg:h-10"
+              />
+            </div>
+            <div className="rounded-xl border border-border bg-white p-3 text-sm">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <HardHat className="size-3.5" /> Equipe (do evento)
+              </p>
+              <p className="mt-1 font-semibold text-slate-800">
+                {teamCount ? `${teamCount} ${teamCount === 1 ? 'funcionário' : 'funcionários'}` : 'Nenhum escalado'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-white p-3 text-sm">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <CalendarClock className="size-3.5" /> Pagamento
+              </p>
+              <p className="mt-1 font-semibold text-slate-800">
+                {formatCurrency(agreedValue)} · {installmentsCount ? `${installmentsCount} parcela(s)` : 'sem cronograma'}
+              </p>
+              <button type="button" onClick={onOpenSchedule} className="mt-1 text-xs font-semibold text-primary hover:underline">
+                {installmentsCount ? 'Editar cronograma' : 'Montar cronograma (ex.: 20% / 40% / 40%)'}
+              </button>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="menu_notes">Frases / observações (uma por linha)</Label>
+            <textarea
+              id="menu_notes"
+              rows={4}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className={`${textareaCls} bg-white`}
+              placeholder="Ex.: Chegamos 2 horas antes para deixar tudo preparado"
+            />
+          </div>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <p className="text-xs text-slate-500">
+              O PDF também traz o CNPJ do buffet (Configurações), a equipe e o cronograma de pagamento do evento.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={savingInfo || !infoDirty}
+              onClick={() => saveInfo()}
+              className="h-10 rounded-xl font-semibold"
+            >
+              {savingInfo ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              Salvar
+            </Button>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );

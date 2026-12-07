@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isUuid, requireUser, userTenant } from '@/lib/server-supabase';
 import { buildEventMenuPdf } from '@/lib/event-menu-pdf';
-import { groupMenu, missingMenuColumn, normalizeMenu } from '@/lib/event-menu';
+import { groupMenu, missingMenuColumn, normalizeMenu, splitLines, teamRoles } from '@/lib/event-menu';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,11 +21,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
   if (!tenant) return NextResponse.json({ error: 'Buffet não encontrado.' }, { status: 403 });
 
   try {
-    const [evRes, brandRes] = await Promise.all([
-      db.from('events')
-        .select('id, name, type, date, start_time, end_time, address, guest_count, buffet_menu, client:clients(name)')
-        .eq('id', eventId).eq('tenant_id', tenant.id).maybeSingle(),
-      db.from('tenants').select('name, primary_color').eq('id', tenant.id).maybeSingle(),
+    // select('*'): sem a migração 0019 as colunas novas só vêm vazias, sem erro.
+    const [evRes, brandRes, teamRes, instRes] = await Promise.all([
+      db.from('events').select('*, client:clients(name)').eq('id', eventId).eq('tenant_id', tenant.id).maybeSingle(),
+      db.from('tenants').select('name, primary_color, document, phone').eq('id', tenant.id).maybeSingle(),
+      db.from('event_employees').select('specific_role, employee:employees(role)').eq('event_id', eventId),
+      db.from('event_installments').select('description, due_date, percent, amount').eq('event_id', eventId).order('due_date'),
     ]);
     if (evRes.error) {
       if (missingMenuColumn(evRes.error.message)) {
@@ -36,15 +37,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
     const ev = evRes.data as unknown as {
       name: string | null; type: string | null; date: string | null; start_time: string | null; end_time: string | null;
       address: string | null; guest_count: number | null; buffet_menu: unknown; client: { name: string | null } | null;
+      agreed_value: number | null; menu_notes?: string | null; extra_hour_value?: number | null;
     } | null;
     if (!ev) return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
 
+    const team = ((teamRes.data as { specific_role: string | null; employee: { role: string | null } | null }[]) || [])
+      .map((t) => t.specific_role || t.employee?.role || '');
     const groups = groupMenu(normalizeMenu(ev.buffet_menu));
     if (groups.length === 0) return NextResponse.json({ error: 'Adicione itens ao cardápio antes de gerar a proposta.' }, { status: 400 });
 
     const pdf = await buildEventMenuPdf({
       brandName: brandRes.data?.name || tenant.name || 'Buffet',
       brandColor: brandRes.data?.primary_color,
+      brandDocument: brandRes.data?.document,
+      brandPhone: brandRes.data?.phone,
       generatedAt: new Date(),
       event: {
         name: ev.name || 'Evento',
@@ -56,6 +62,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
         address: (ev.address || '').trim(),
       },
       groups,
+      team: { count: team.length, roles: teamRoles(team) },
+      extraHourValue: Number(ev.extra_hour_value || 0),
+      total: Number(ev.agreed_value || 0),
+      installments: ((instRes.data as { description: string; due_date: string; percent: number | null; amount: number }[]) || [])
+        .map((i) => ({ description: i.description || 'Parcela', dueDate: i.due_date, percent: i.percent != null ? Number(i.percent) : null, amount: Number(i.amount || 0) })),
+      notes: splitLines(ev.menu_notes),
     });
     return new NextResponse(new Uint8Array(pdf), {
       headers: {

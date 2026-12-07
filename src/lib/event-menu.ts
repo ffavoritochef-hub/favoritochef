@@ -31,7 +31,25 @@ export function groupMenu(items: MenuItem[]): { category: MenuCategory; items: s
   })).filter((g) => g.items.length > 0);
 }
 
-/** Erro do PostgREST quando a migração 0018 ainda não foi aplicada. */
+/** Erro do PostgREST quando a migração 0018/0019 ainda não foi aplicada. */
 export function missingMenuColumn(message: string | undefined) {
-  return !!message && /buffet_menu/i.test(message) && /column|schema/i.test(message);
+  return !!message && /(buffet_menu|menu_notes|extra_hour_value)/i.test(message) && /column|schema/i.test(message);
+}
+
+/** Frases sugeridas quando o evento ainda não tem nenhuma. */
+export const DEFAULT_MENU_NOTES = `Compra de todos os insumos e ingredientes do cardápio
+Montagem e organização do buffet
+Chegamos 2 horas antes para deixar tudo preparado`;
+
+export const splitLines = (t: string | null | undefined) =>
+  (t || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 40);
+
+/** "3 Garçom · 2 Cozinheira" a partir das funções da equipe do evento. */
+export function teamRoles(roles: (string | null | undefined)[]): string {
+  const count = new Map<string, number>();
+  roles.forEach((r) => {
+    const k = (r || '').trim();
+    if (k) count.set(k, (count.get(k) || 0) + 1);
+  });
+  return [...count.entries()].map(([r, n]) => `${n} ${r}`).join('  ·  ');
 }

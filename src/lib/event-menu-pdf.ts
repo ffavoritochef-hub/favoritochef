@@ -5,6 +5,10 @@ const DARK = '#0F172A';
 const MUTED = '#64748B';
 const LINE = '#E2E8F0';
 const SOFT = '#F1F5F9';
+const GREEN = '#15803D';
+
+const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const pct = (n: number) => `${Number(n.toFixed(2)).toString().replace('.', ',')}%`;
 
 const dateBR = (d: string | null | undefined) =>
   d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-';
@@ -12,6 +16,9 @@ const dateBR = (d: string | null | undefined) =>
 export type EventMenuProposal = {
   brandName: string;
   brandColor?: string | null;
+  /** CNPJ/CPF do buffet (Configurações). */
+  brandDocument?: string | null;
+  brandPhone?: string | null;
   generatedAt: Date;
   event: {
     name: string;
@@ -23,6 +30,13 @@ export type EventMenuProposal = {
     address: string;
   };
   groups: { category: MenuCategory; items: string[] }[];
+  /** Equipe do evento: quantidade e resumo das funções. */
+  team: { count: number; roles: string };
+  extraHourValue: number;
+  /** Valor fechado do evento (0 = não mostra). */
+  total: number;
+  installments: { description: string; dueDate: string; percent: number | null; amount: number }[];
+  notes: string[];
 };
 
 /** PDF A4 da proposta de cardápio do evento, no mesmo modelo do resumo, separado por categoria. */
@@ -56,9 +70,22 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
       doc.roundedRect(L, y, CW, 22, 5).fill(BRAND);
       doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(10.5)
         .text(`${sectionNo}. ${title.toUpperCase()}`, L + 10, y + 6.5, { width: CW - 90, characterSpacing: 0.6 });
-      doc.font('Helvetica').fontSize(8.5)
-        .text(`${count} ${count === 1 ? 'item' : 'itens'}`, R - 90, y + 7.5, { width: 80, align: 'right' });
+      if (count > 0) {
+        doc.font('Helvetica').fontSize(8.5)
+          .text(`${count} ${count === 1 ? 'item' : 'itens'}`, R - 90, y + 7.5, { width: 80, align: 'right' });
+      }
       doc.y = y + 32;
+    };
+    const AMT_W = 120;
+    const row = (label: string, value: string, o: { bold?: boolean; color?: string; size?: number } = {}) => {
+      ensure(18);
+      const y = doc.y;
+      const size = o.size ?? 10.5;
+      const font = o.bold ? 'Helvetica-Bold' : 'Helvetica';
+      doc.font(font).fontSize(size).fillColor(DARK).text(label, L + 8, y, { width: CW - AMT_W - 16 });
+      const after = doc.y;
+      doc.font(font).fontSize(size).fillColor(o.color ?? DARK).text(value, R - AMT_W, y, { width: AMT_W, align: 'right' });
+      doc.y = Math.max(after, doc.y) + 4;
     };
     const bullet = (text: string) => {
       ensure(18);
@@ -73,7 +100,9 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
     // ---------- Cabeçalho ----------
     doc.rect(0, 0, W, 96).fill(BRAND);
     doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('Proposta de Cardápio', L, 30, { width: CW });
-    doc.font('Helvetica').fontSize(11).text(p.brandName, L, 58, { width: CW - 150, lineBreak: false, ellipsis: true });
+    doc.font('Helvetica').fontSize(11).text(p.brandName, L, 56, { width: CW - 150, lineBreak: false, ellipsis: true });
+    const sub = [p.brandDocument ? `CNPJ ${p.brandDocument}` : '', p.brandPhone || ''].filter(Boolean).join('  ·  ');
+    if (sub) doc.fontSize(9).text(sub, L, 72, { width: CW - 150, lineBreak: false, ellipsis: true });
     doc.fontSize(9).text(
       `Gerado em ${p.generatedAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}`,
       L, 60, { width: CW, align: 'right' },
@@ -93,7 +122,8 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
     info(L + 14 + cw, boxTop + 12, 'Data e horário', `${dateBR(p.event.date)}${p.event.time ? ' · ' + p.event.time : ''}`, cw);
     info(L + 14 + cw * 2, boxTop + 12, 'Tipo de evento', p.event.type, cw);
     info(L + 14, boxTop + 48, 'Convidados', p.event.guests ? String(p.event.guests) : '-', cw);
-    info(L + 14 + cw, boxTop + 48, 'Local', p.event.address, cw * 2);
+    info(L + 14 + cw, boxTop + 48, 'Equipe', p.team.count ? `${p.team.count} ${p.team.count === 1 ? 'funcionário' : 'funcionários'}` : '-', cw);
+    info(L + 14 + cw * 2, boxTop + 48, 'Local', p.event.address, cw);
     doc.y = boxTop + 96;
 
     doc.fillColor(MUTED).font('Helvetica').fontSize(10).text(
@@ -110,6 +140,41 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
       section(g.category, g.items.length);
       g.items.forEach(bullet);
     });
+
+    // ---------- Equipe e horas adicionais ----------
+    if (p.team.count > 0 || p.extraHourValue > 0 || p.event.time) {
+      section('Equipe e horário', 0);
+      if (p.event.time) row('Horário do evento', p.event.time);
+      if (p.team.count > 0) {
+        row('Equipe de atendimento', `${p.team.count} ${p.team.count === 1 ? 'funcionário' : 'funcionários'}`, { bold: true });
+        if (p.team.roles) {
+          doc.fillColor(MUTED).font('Helvetica').fontSize(9.5).text(p.team.roles, L + 8, doc.y, { width: CW - 16 });
+          doc.moveDown(0.4);
+        }
+      }
+      if (p.extraHourValue > 0) row('Valor da hora adicional', brl(p.extraHourValue), { bold: true, color: BRAND });
+    }
+
+    // ---------- Investimento e pagamento ----------
+    if (p.total > 0 || p.installments.length > 0) {
+      section('Investimento e forma de pagamento', 0);
+      if (p.total > 0) row('Valor total do evento', brl(p.total), { bold: true, size: 12, color: GREEN });
+      if (p.installments.length > 0) {
+        doc.moveDown(0.3);
+        p.installments.forEach((i) => {
+          const label = `${i.description}${i.percent ? ` (${pct(i.percent)})` : ''}  ·  vencimento ${dateBR(i.dueDate)}`;
+          row(label, brl(i.amount), { size: 10 });
+        });
+      }
+    }
+
+    // ---------- Observações ----------
+    if (p.notes.length > 0) {
+      // poucas frases: leva o bloco inteiro para a próxima página em vez de partir
+      if (p.notes.length <= 12) ensure(60 + p.notes.length * 22);
+      section('Observações', 0);
+      p.notes.forEach(bullet);
+    }
 
     // Rodapé
     const range = doc.bufferedPageRange();

@@ -390,6 +390,23 @@ export default function EventDetailPage() {
     });
   }
 
+  /** Modelo: 20% de entrada hoje, 40% 10 dias antes do evento e 40% no dia do evento. */
+  function applyPreset204040() {
+    const today = todayISO();
+    const eventDay = event?.date || today;
+    const [y, m, d] = eventDay.split('-').map(Number);
+    const tenBefore = toISODate(new Date(y, m - 1, d - 10));
+    const part = (p: number) => round2((totals.agreed * p) / 100);
+    const entry = part(20);
+    const second = part(40);
+    setScheduleDrafts([
+      { description: 'Entrada', due_date: today, percent: 20, amount: entry },
+      { description: '10 dias antes do evento', due_date: tenBefore < today ? today : tenBefore, percent: 40, amount: second },
+      // último pega o arredondamento, para a soma bater com o valor fechado
+      { description: 'No dia do evento', due_date: eventDay, percent: 40, amount: round2(totals.agreed - entry - second) },
+    ]);
+  }
+
   function removeDraft(index: number) {
     setScheduleDrafts((rows) => rows.filter((_, i) => i !== index));
   }
@@ -1108,6 +1125,12 @@ export default function EventDetailPage() {
         eventName={event.name}
         clientName={event.client?.name}
         initialMenu={event.buffet_menu}
+        initialNotes={event.menu_notes}
+        initialExtraHour={event.extra_hour_value}
+        teamCount={employees.length}
+        installmentsCount={installments.length}
+        agreedValue={totals.agreed}
+        onOpenSchedule={openScheduleEditor}
       />
 
       {/* EQUIPE E DESPESAS */}
@@ -1517,6 +1540,17 @@ export default function EventDetailPage() {
                 </div>
               </div>
             ))}
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={applyPreset204040}
+              disabled={!(totals.agreed > 0)}
+              className="w-full h-11 rounded-xl font-semibold border-primary/30 text-primary hover:bg-primary/5 lg:h-9"
+            >
+              <CalendarClock className="w-4.5 h-4.5 mr-2" />
+              Usar modelo 20% entrada / 40% 10 dias antes / 40% no dia
+            </Button>
 
             <Button
               type="button"
