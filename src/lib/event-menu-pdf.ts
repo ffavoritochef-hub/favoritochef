@@ -19,6 +19,8 @@ export type EventMenuProposal = {
   /** CNPJ/CPF do buffet (Configurações). */
   brandDocument?: string | null;
   brandPhone?: string | null;
+  /** Frase/slogan do buffet (Configurações), uma por linha. */
+  tagline?: string[];
   generatedAt: Date;
   event: {
     name: string;
@@ -32,6 +34,7 @@ export type EventMenuProposal = {
   groups: { category: MenuCategory; items: string[] }[];
   /** Equipe do evento: quantidade e resumo das funções. */
   team: { count: number; roles: string };
+  /** 0 = buffet não cobra hora adicional (não aparece). */
   extraHourValue: number;
   /** Valor fechado do evento (0 = não mostra). */
   total: number;
@@ -98,16 +101,23 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
     };
 
     // ---------- Cabeçalho ----------
-    doc.rect(0, 0, W, 96).fill(BRAND);
+    const tagline = (p.tagline || []).slice(0, 3);
+    const sub = [p.brandDocument ? `CNPJ ${p.brandDocument}` : '', p.brandPhone || ''].filter(Boolean).join('  ·  ');
+    const headH = 96 + tagline.length * 12;
+    doc.rect(0, 0, W, headH).fill(BRAND);
     doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('Proposta de Cardápio', L, 30, { width: CW });
     doc.font('Helvetica').fontSize(11).text(p.brandName, L, 56, { width: CW - 150, lineBreak: false, ellipsis: true });
-    const sub = [p.brandDocument ? `CNPJ ${p.brandDocument}` : '', p.brandPhone || ''].filter(Boolean).join('  ·  ');
-    if (sub) doc.fontSize(9).text(sub, L, 72, { width: CW - 150, lineBreak: false, ellipsis: true });
+    let hy = 72;
+    tagline.forEach((t) => {
+      doc.font('Helvetica-Oblique').fontSize(9).text(t, L, hy, { width: CW - 150, lineBreak: false, ellipsis: true });
+      hy += 12;
+    });
+    if (sub) doc.font('Helvetica').fontSize(9).text(sub, L, hy, { width: CW - 150, lineBreak: false, ellipsis: true });
     doc.fontSize(9).text(
       `Gerado em ${p.generatedAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}`,
       L, 60, { width: CW, align: 'right' },
     );
-    doc.y = 114;
+    doc.y = headH + 18;
 
     doc.fillColor(DARK).font('Helvetica-Bold').fontSize(16).text(p.event.name, L, doc.y, { width: CW });
     doc.moveDown(0.4);

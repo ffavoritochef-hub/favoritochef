@@ -3,14 +3,15 @@
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
-  DEFAULT_MENU_NOTES,
   MENU_CATEGORIES,
   type MenuCategory,
   type MenuItem,
   groupMenu,
   missingMenuColumn,
   normalizeMenu,
+  resolveProposalInfo,
 } from '@/lib/event-menu';
+import { useTenant } from '@/contexts/TenantContext';
 import { pdfSlug, sharePdf } from '@/lib/share-pdf';
 import { formatMoneyInput, parseMoney } from '@/lib/expenses';
 import { Label } from '@/components/ui/label';
@@ -26,7 +27,9 @@ interface Props {
   eventName: string;
   clientName?: string | null;
   initialMenu: unknown;
+  /** Ajustes salvos no evento (NULL = usa o padrão do buffet em Configurações). */
   initialNotes?: string | null;
+  initialExtraHourEnabled?: boolean | null;
   initialExtraHour?: number | null;
   /** Equipe e parcelas já cadastradas no evento (vão para o PDF). */
   teamCount: number;
@@ -52,6 +55,7 @@ export function EventMenu({
   clientName,
   initialMenu,
   initialNotes,
+  initialExtraHourEnabled,
   initialExtraHour,
   teamCount,
   installmentsCount,
@@ -63,21 +67,32 @@ export function EventMenu({
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
-  // Evento sem frases ainda: já sugere as padrão (salvas ao gerar o PDF ou no botão Salvar).
-  const savedNotes = initialNotes ?? null;
-  const savedHour = Number(initialExtraHour || 0);
-  const [notes, setNotes] = useState(savedNotes ?? DEFAULT_MENU_NOTES);
-  const [extraHour, setExtraHour] = useState(formatMoneyInput(savedHour));
-  const [saved, setSaved] = useState({ notes: savedNotes, hour: savedHour });
+  // O que o evento não ajustou vem do padrão do buffet (Configurações > Proposta).
+  const { tenant } = useTenant();
+  const [initialInfo] = useState(() =>
+    resolveProposalInfo(
+      { menu_notes: initialNotes, extra_hour_enabled: initialExtraHourEnabled, extra_hour_value: initialExtraHour },
+      tenant,
+    ),
+  );
+  const [notes, setNotes] = useState(initialInfo.notes);
+  const [hourOn, setHourOn] = useState(initialInfo.extraHourEnabled);
+  const [extraHour, setExtraHour] = useState(formatMoneyInput(initialInfo.extraHourValue));
+  const [saved, setSaved] = useState({ notes: initialInfo.notes, on: initialInfo.extraHourEnabled, hour: initialInfo.extraHourValue });
   const [savingInfo, setSavingInfo] = useState(false);
-  const infoDirty = notes.trim() !== (saved.notes ?? '').trim() || parseMoney(extraHour) !== saved.hour;
+  const infoDirty =
+    notes.trim() !== saved.notes.trim() || hourOn !== saved.on || parseMoney(extraHour) !== saved.hour;
 
   async function saveInfo(silent = false) {
-    const next = { notes: notes.trim() || null, hour: parseMoney(extraHour) };
+    const next = { notes: notes.trim(), on: hourOn, hour: parseMoney(extraHour) };
+    if (next.on && !(next.hour > 0)) {
+      toast.error('Informe o valor da hora adicional ou desmarque a opção.');
+      return false;
+    }
     setSavingInfo(true);
     const { error } = await supabase
       .from('events')
-      .update({ menu_notes: next.notes, extra_hour_value: next.hour || null })
+      .update({ menu_notes: next.notes, extra_hour_enabled: next.on, extra_hour_value: next.hour || null })
       .eq('id', eventId);
     setSavingInfo(false);
     if (error) {
@@ -88,7 +103,7 @@ export function EventMenu({
       );
       return false;
     }
-    setSaved({ notes: next.notes, hour: next.hour });
+    setSaved(next);
     setExtraHour(formatMoneyInput(next.hour));
     if (!silent) toast.success('Dados da proposta salvos.');
     return true;
@@ -298,12 +313,21 @@ export function EventMenu({
           <p className="text-sm font-bold text-slate-700 uppercase tracking-wider">Dados da proposta</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="extra_hour">Valor da hora adicional (R$)</Label>
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={hourOn}
+                  onChange={(e) => setHourOn(e.target.checked)}
+                  className="size-4 rounded border-border accent-primary"
+                />
+                Cobrar hora adicional
+              </label>
               <Input
                 id="extra_hour"
                 inputMode="decimal"
-                placeholder="Ex.: 300,00"
+                placeholder="Valor da hora (ex.: 300,00)"
                 value={extraHour}
+                disabled={!hourOn}
                 onChange={(e) => setExtraHour(e.target.value)}
                 className="h-11 rounded-xl bg-white lg:h-10"
               />
@@ -341,7 +365,8 @@ export function EventMenu({
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <p className="text-xs text-slate-500">
-              O PDF também traz o CNPJ do buffet (Configurações), a equipe e o cronograma de pagamento do evento.
+              Vem preenchido com o padrão do buffet (Configurações). O PDF traz CNPJ e frase do buffet, a equipe e o
+              cronograma de pagamento do evento.
             </p>
             <Button
               type="button"

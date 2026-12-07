@@ -22,6 +22,11 @@ export interface Tenant {
   status_reason: string | null;
   created_at: string;
   updated_at: string;
+  // Proposta de cardápio (migração 0019; ausentes antes dela)
+  proposal_tagline?: string | null;
+  menu_notes_default?: string | null;
+  extra_hour_enabled?: boolean | null;
+  extra_hour_value?: number | null;
 }
 
 export type AccessState =

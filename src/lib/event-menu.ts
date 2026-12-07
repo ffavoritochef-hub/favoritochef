@@ -33,13 +33,30 @@ export function groupMenu(items: MenuItem[]): { category: MenuCategory; items: s
 
 /** Erro do PostgREST quando a migração 0018/0019 ainda não foi aplicada. */
 export function missingMenuColumn(message: string | undefined) {
-  return !!message && /(buffet_menu|menu_notes|extra_hour_value)/i.test(message) && /column|schema/i.test(message);
+  return !!message && /(buffet_menu|menu_notes|extra_hour|proposal_tagline)/i.test(message) && /column|schema/i.test(message);
 }
 
-/** Frases sugeridas quando o evento ainda não tem nenhuma. */
-export const DEFAULT_MENU_NOTES = `Compra de todos os insumos e ingredientes do cardápio
-Montagem e organização do buffet
-Chegamos 2 horas antes para deixar tudo preparado`;
+type ProposalDefaults = {
+  menu_notes_default?: string | null;
+  extra_hour_enabled?: boolean | null;
+  extra_hour_value?: number | string | null;
+} | null | undefined;
+type ProposalOverrides = {
+  menu_notes?: string | null;
+  extra_hour_enabled?: boolean | null;
+  extra_hour_value?: number | string | null;
+} | null | undefined;
+
+/** Dados da proposta do evento: o que o evento definiu, senão o padrão do buffet. */
+export function resolveProposalInfo(ev: ProposalOverrides, tenant: ProposalDefaults) {
+  const enabled = ev?.extra_hour_enabled ?? tenant?.extra_hour_enabled ?? false;
+  const value = Number(ev?.extra_hour_value ?? tenant?.extra_hour_value ?? 0) || 0;
+  return {
+    notes: ev?.menu_notes ?? tenant?.menu_notes_default ?? '',
+    extraHourEnabled: !!enabled,
+    extraHourValue: value,
+  };
+}
 
 export const splitLines = (t: string | null | undefined) =>
   (t || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 40);

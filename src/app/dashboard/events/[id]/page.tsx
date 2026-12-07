@@ -1126,6 +1126,7 @@ export default function EventDetailPage() {
         clientName={event.client?.name}
         initialMenu={event.buffet_menu}
         initialNotes={event.menu_notes}
+        initialExtraHourEnabled={event.extra_hour_enabled}
         initialExtraHour={event.extra_hour_value}
         teamCount={employees.length}
         installmentsCount={installments.length}

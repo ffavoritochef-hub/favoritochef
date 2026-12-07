@@ -13,6 +13,11 @@ import { COLOR_PRESETS, daysLeft, isHexColor, isReadableOnWhiteText, darken } fr
 import { resizeToPngBlob } from '@/lib/image-utils';
 import { cn } from '@/lib/utils';
 import { isValidSlug, slugify } from '@/lib/leads';
+import { formatMoneyInput, parseMoney } from '@/lib/expenses';
+import { missingMenuColumn } from '@/lib/event-menu';
+
+const textareaCls =
+  'w-full rounded-xl border border-border bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-primary';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +31,7 @@ export default function SettingsPage() {
   const [logo, setLogo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [proposal, setProposal] = useState({ tagline: '', notes: '', hourOn: false, hour: '' });
 
   useEffect(() => {
     if (!tenant) return;
@@ -37,6 +43,12 @@ export default function SettingsPage() {
       document: tenant.document || '',
       city: tenant.city || '',
       state: tenant.state || '',
+    });
+    setProposal({
+      tagline: tenant.proposal_tagline || '',
+      notes: tenant.menu_notes_default || '',
+      hourOn: !!tenant.extra_hour_enabled,
+      hour: formatMoneyInput(Number(tenant.extra_hour_value || 0)),
     });
     setColor(tenant.primary_color || '#2563EB');
     setLogo(tenant.logo_url);
@@ -84,6 +96,8 @@ export default function SettingsPage() {
     if (!colorOk) return toast.error('Escolha uma cor mais escura (o texto branco precisa ficar legível).');
     const slug = slugify(form.slug);
     if (form.slug && !isValidSlug(slug)) return toast.error('O endereço do link precisa ter de 3 a 60 letras, números ou hífens.');
+    const hourValue = parseMoney(proposal.hour);
+    if (proposal.hourOn && !(hourValue > 0)) return toast.error('Informe o valor da hora adicional ou desmarque a opção.');
     setSaving(true);
     const { error } = await supabase
       .from('tenants')
@@ -98,10 +112,29 @@ export default function SettingsPage() {
         primary_color: color.toUpperCase(),
       })
       .eq('id', tenant.id);
-    setSaving(false);
     if (error) {
+      setSaving(false);
       if (error.code === '23505') return toast.error('Esse endereço de link já está em uso por outro buffet. Escolha outro.');
       return toast.error(error.message);
+    }
+    // Separado: sem a migração 0019 o resto das configurações continua salvando.
+    const { error: propError } = await supabase
+      .from('tenants')
+      .update({
+        proposal_tagline: proposal.tagline.trim() || null,
+        menu_notes_default: proposal.notes.trim() || null,
+        extra_hour_enabled: proposal.hourOn,
+        extra_hour_value: hourValue || null,
+      })
+      .eq('id', tenant.id);
+    setSaving(false);
+    if (propError) {
+      await refresh();
+      return toast.error(
+        missingMenuColumn(propError.message)
+          ? 'Dados salvos, mas a parte da proposta precisa da migração 0019 no Supabase.'
+          : propError.message,
+      );
     }
     await refresh();
     toast.success('Configurações salvas!');
@@ -248,6 +281,66 @@ export default function SettingsPage() {
               <p className="text-xs text-slate-500">É o link que os clientes usam para pedir orçamento (bio do Instagram). Se mudar, o link antigo para de funcionar.</p>
             </div>
             <p className="text-xs text-slate-400">E-mail de acesso: {tenant.email}</p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-border">
+          <CardHeader>
+            <CardTitle className="text-lg">Proposta de cardápio</CardTitle>
+            <CardDescription>
+              Padrão da proposta em PDF enviada aos clientes. Em cada evento dá para ajustar as observações e a hora adicional.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="tagline">Frase / slogan (aparece no topo da proposta)</Label>
+              <textarea
+                id="tagline"
+                rows={2}
+                maxLength={300}
+                value={proposal.tagline}
+                onChange={(e) => setProposal((p) => ({ ...p, tagline: e.target.value }))}
+                className={textareaCls}
+                placeholder={'Ex.: Descubra um novo grau de sabor\nHá mais de 30 anos fazendo história na culinária'}
+              />
+              <p className="text-xs text-slate-500">Uma frase por linha (até 3). O CNPJ vem do campo acima.</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="notes_default">Observações padrão (uma por linha)</Label>
+              <textarea
+                id="notes_default"
+                rows={4}
+                maxLength={3000}
+                value={proposal.notes}
+                onChange={(e) => setProposal((p) => ({ ...p, notes: e.target.value }))}
+                className={textareaCls}
+                placeholder={'Ex.: Chegamos 2 horas antes para deixar tudo preparado\nNão inclui bebidas'}
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={proposal.hourOn}
+                  onChange={(e) => setProposal((p) => ({ ...p, hourOn: e.target.checked }))}
+                  className="size-4 accent-primary"
+                />
+                Cobrar horas adicionais
+              </label>
+              {proposal.hourOn && (
+                <div className="max-w-xs space-y-1">
+                  <Label htmlFor="hour_value">Valor de cada hora adicional (R$)</Label>
+                  <Input
+                    id="hour_value"
+                    inputMode="decimal"
+                    placeholder="Ex.: 300,00"
+                    value={proposal.hour}
+                    onChange={(e) => setProposal((p) => ({ ...p, hour: e.target.value }))}
+                    className="h-12 rounded-xl"
+                  />
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
 
