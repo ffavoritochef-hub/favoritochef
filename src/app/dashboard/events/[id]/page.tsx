@@ -67,6 +67,7 @@ import Link from 'next/link';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { deleteEvent } from '@/lib/events';
 import { EventExpenses } from '@/components/event/EventExpenses';
+import { EventMenu } from '@/components/event/EventMenu';
 
 const statusStyles: Record<string, string> = {
   'Orçamento enviado': 'bg-sky-600 text-white border-sky-600 rounded-full',
@@ -1100,6 +1101,14 @@ export default function EventDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* CARDÁPIO DO BUFFET */}
+      <EventMenu
+        eventId={eventId}
+        eventName={event.name}
+        clientName={event.client?.name}
+        initialMenu={event.buffet_menu}
+      />
 
       {/* EQUIPE E DESPESAS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 lg:gap-5 w-full">
