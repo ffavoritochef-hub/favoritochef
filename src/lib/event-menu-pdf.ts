@@ -19,6 +19,8 @@ export type EventMenuProposal = {
   /** CNPJ/CPF do buffet (Configurações). */
   brandDocument?: string | null;
   brandPhone?: string | null;
+  /** Logo do buffet (PNG/JPG já baixado). */
+  logo?: Buffer | null;
   /** Frase/slogan do buffet (Configurações), uma por linha. */
   tagline?: string[];
   generatedAt: Date;
@@ -103,16 +105,27 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
     // ---------- Cabeçalho ----------
     const tagline = (p.tagline || []).slice(0, 3);
     const sub = [p.brandDocument ? `CNPJ ${p.brandDocument}` : '', p.brandPhone || ''].filter(Boolean).join('  ·  ');
-    const headH = 96 + tagline.length * 12;
+    const headH = Math.max(p.logo ? 110 : 96, 96 + tagline.length * 12);
     doc.rect(0, 0, W, headH).fill(BRAND);
-    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('Proposta de Cardápio', L, 30, { width: CW });
-    doc.font('Helvetica').fontSize(11).text(p.brandName, L, 56, { width: CW - 150, lineBreak: false, ellipsis: true });
+    let tx = L;
+    if (p.logo) {
+      try {
+        doc.roundedRect(L, 22, 66, 66, 8).fill('#FFFFFF');
+        doc.image(p.logo, L + 4, 26, { fit: [58, 58], align: 'center', valign: 'center' });
+        tx = L + 82;
+      } catch {
+        tx = L; // imagem inválida: segue sem logo
+      }
+    }
+    const tw = CW - (tx - L) - 150;
+    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20).text('Proposta de Cardápio', tx, 30, { width: CW - (tx - L) });
+    doc.font('Helvetica').fontSize(11).text(p.brandName, tx, 56, { width: tw, lineBreak: false, ellipsis: true });
     let hy = 72;
     tagline.forEach((t) => {
-      doc.font('Helvetica-Oblique').fontSize(9).text(t, L, hy, { width: CW - 150, lineBreak: false, ellipsis: true });
+      doc.font('Helvetica-Oblique').fontSize(9).text(t, tx, hy, { width: tw, lineBreak: false, ellipsis: true });
       hy += 12;
     });
-    if (sub) doc.font('Helvetica').fontSize(9).text(sub, L, hy, { width: CW - 150, lineBreak: false, ellipsis: true });
+    if (sub) doc.font('Helvetica').fontSize(9).text(sub, tx, hy, { width: tw, lineBreak: false, ellipsis: true });
     doc.fontSize(9).text(
       `Gerado em ${p.generatedAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}`,
       L, 60, { width: CW, align: 'right' },

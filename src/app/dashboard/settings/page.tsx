@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Upload, Trash2, Save, Check, UtensilsCrossed, CalendarClock } from 'lucide-react';
+import { Upload, Trash2, Save, Check, UtensilsCrossed, CalendarClock, PlusCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useTenant } from '@/contexts/TenantContext';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { isValidSlug, slugify } from '@/lib/leads';
 import { formatMoneyInput, parseMoney } from '@/lib/expenses';
 import { missingMenuColumn } from '@/lib/event-menu';
+import { DUE_LABELS, type DueKind, type TemplateRow, normalizeTemplate, templateTotal } from '@/lib/payment-template';
 
 const textareaCls =
   'w-full rounded-xl border border-border bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-primary';
@@ -32,6 +33,9 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [proposal, setProposal] = useState({ tagline: '', notes: '', hourOn: false, hour: '' });
+  const [template, setTemplate] = useState<TemplateRow[]>([]);
+  const setRow = (i: number, patch: Partial<TemplateRow>) =>
+    setTemplate((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   useEffect(() => {
     if (!tenant) return;
@@ -50,6 +54,7 @@ export default function SettingsPage() {
       hourOn: !!tenant.extra_hour_enabled,
       hour: formatMoneyInput(Number(tenant.extra_hour_value || 0)),
     });
+    setTemplate(normalizeTemplate(tenant.payment_template));
     setColor(tenant.primary_color || '#2563EB');
     setLogo(tenant.logo_url);
   }, [tenant]);
@@ -98,6 +103,11 @@ export default function SettingsPage() {
     if (form.slug && !isValidSlug(slug)) return toast.error('O endereço do link precisa ter de 3 a 60 letras, números ou hífens.');
     const hourValue = parseMoney(proposal.hour);
     if (proposal.hourOn && !(hourValue > 0)) return toast.error('Informe o valor da hora adicional ou desmarque a opção.');
+    const cleanTemplate = normalizeTemplate(template);
+    if (cleanTemplate.length !== template.length) return toast.error('Informe o % de todas as parcelas do modelo (ou remova as vazias).');
+    if (cleanTemplate.length > 0 && templateTotal(cleanTemplate) !== 100) {
+      return toast.error(`O modelo de parcelas soma ${templateTotal(cleanTemplate)}%. Precisa fechar 100%.`);
+    }
     setSaving(true);
     const { error } = await supabase
       .from('tenants')
@@ -127,8 +137,8 @@ export default function SettingsPage() {
         extra_hour_value: hourValue || null,
       })
       .eq('id', tenant.id);
-    setSaving(false);
     if (propError) {
+      setSaving(false);
       await refresh();
       return toast.error(
         missingMenuColumn(propError.message)
@@ -136,6 +146,20 @@ export default function SettingsPage() {
           : propError.message,
       );
     }
+    const { error: tplError } = await supabase
+      .from('tenants')
+      .update({ payment_template: cleanTemplate })
+      .eq('id', tenant.id);
+    if (tplError) {
+      setSaving(false);
+      await refresh();
+      return toast.error(
+        /payment_template/i.test(tplError.message)
+          ? 'Dados salvos, mas o modelo de parcelas precisa da migração 0020 no Supabase.'
+          : tplError.message,
+      );
+    }
+    setSaving(false);
     await refresh();
     toast.success('Configurações salvas!');
   };
@@ -339,6 +363,104 @@ export default function SettingsPage() {
                     className="h-12 rounded-xl"
                   />
                 </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-border">
+          <CardHeader>
+            <CardTitle className="text-lg">Modelo de parcelas</CardTitle>
+            <CardDescription>
+              Forma de pagamento padrão do buffet. No cronograma do evento, o botão &quot;Usar modelo do buffet&quot; monta as
+              parcelas com o valor fechado e a data do evento.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {template.map((r, i) => (
+              <div key={i} className="grid grid-cols-12 gap-2 items-end rounded-xl border border-border bg-slate-50/50 p-3">
+                <div className="col-span-12 sm:col-span-4 space-y-1">
+                  <Label>Descrição</Label>
+                  <Input
+                    value={r.description}
+                    maxLength={80}
+                    placeholder="Ex.: Entrada"
+                    onChange={(e) => setRow(i, { description: e.target.value })}
+                    className="h-11 rounded-xl bg-white"
+                  />
+                </div>
+                <div className="col-span-4 sm:col-span-2 space-y-1">
+                  <Label>%</Label>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    max={100}
+                    value={r.percent || ''}
+                    onChange={(e) => setRow(i, { percent: Number(e.target.value) || 0 })}
+                    className="h-11 rounded-xl bg-white"
+                  />
+                </div>
+                <div className={`${r.due === 'antes' ? 'col-span-5 sm:col-span-3' : 'col-span-7 sm:col-span-5'} space-y-1`}>
+                  <Label>Vencimento</Label>
+                  <select
+                    value={r.due}
+                    onChange={(e) => {
+                      const due = e.target.value as DueKind;
+                      setRow(i, { due, days: due === 'antes' ? r.days || 10 : undefined });
+                    }}
+                    className="h-11 w-full rounded-xl border border-border bg-white px-2 text-sm"
+                  >
+                    {(Object.keys(DUE_LABELS) as DueKind[]).map((k) => (
+                      <option key={k} value={k}>{DUE_LABELS[k]}</option>
+                    ))}
+                  </select>
+                </div>
+                {r.due === 'antes' && (
+                  <div className="col-span-2 space-y-1">
+                    <Label>Dias</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={r.days || ''}
+                      onChange={(e) => setRow(i, { days: Number(e.target.value) || 0 })}
+                      className="h-11 rounded-xl bg-white"
+                    />
+                  </div>
+                )}
+                <div className="col-span-1 flex justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remover parcela"
+                    onClick={() => setTemplate((rows) => rows.filter((_, j) => j !== i))}
+                    className="size-11 text-slate-400 hover:text-destructive"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  setTemplate((rows) => [
+                    ...rows,
+                    { description: '', percent: Math.max(0, 100 - templateTotal(rows)), due: rows.length === 0 ? 'ato' : 'dia' },
+                  ])
+                }
+                className="h-11 rounded-xl border-dashed border-primary/30 text-primary gap-2"
+              >
+                <PlusCircle className="size-4" /> Adicionar parcela
+              </Button>
+              {template.length > 0 && (
+                <p className={`text-sm font-semibold ${templateTotal(template) === 100 ? 'text-success' : 'text-warning'}`}>
+                  Total: {templateTotal(template)}% {templateTotal(template) === 100 ? '✓' : '(precisa fechar 100%)'}
+                </p>
               )}
             </div>
           </CardContent>

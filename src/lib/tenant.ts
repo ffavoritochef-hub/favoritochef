@@ -27,6 +27,7 @@ export interface Tenant {
   menu_notes_default?: string | null;
   extra_hour_enabled?: boolean | null;
   extra_hour_value?: number | null;
+  payment_template?: unknown; // migração 0020
 }
 
 export type AccessState =

@@ -348,7 +348,7 @@ export function EventMenu({
                 {formatCurrency(agreedValue)} · {installmentsCount ? `${installmentsCount} parcela(s)` : 'sem cronograma'}
               </p>
               <button type="button" onClick={onOpenSchedule} className="mt-1 text-xs font-semibold text-primary hover:underline">
-                {installmentsCount ? 'Editar cronograma' : 'Montar cronograma (ex.: 20% / 40% / 40%)'}
+                {installmentsCount ? 'Editar cronograma' : 'Montar cronograma'}
               </button>
             </div>
           </div>

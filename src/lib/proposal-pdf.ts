@@ -21,7 +21,7 @@ function pngFromDataUrl(v: string | null): Buffer | null {
 }
 
 /** Baixa uma imagem de um bucket público do próprio projeto (PNG/JPG). Falha => null. */
-async function fetchImage(url: string | null | undefined, bucket: 'tenant-logos' | 'tenant-showcase'): Promise<Buffer | null> {
+export async function fetchImage(url: string | null | undefined, bucket: 'tenant-logos' | 'tenant-showcase'): Promise<Buffer | null> {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || !base || !url.startsWith(`${base}/storage/v1/object/public/${bucket}/`)) return null;
   try {

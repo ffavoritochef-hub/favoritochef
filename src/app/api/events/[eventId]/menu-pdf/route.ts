@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isUuid, requireUser, userTenant } from '@/lib/server-supabase';
 import { buildEventMenuPdf } from '@/lib/event-menu-pdf';
+import { fetchImage } from '@/lib/proposal-pdf';
 import { groupMenu, missingMenuColumn, normalizeMenu, resolveProposalInfo, splitLines, teamRoles } from '@/lib/event-menu';
 
 export const dynamic = 'force-dynamic';
@@ -44,7 +45,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
     const team = ((teamRes.data as { specific_role: string | null; employee: { role: string | null } | null }[]) || [])
       .map((t) => t.specific_role || t.employee?.role || '');
     const brand = brandRes.data as {
-      name: string | null; primary_color: string | null; document: string | null; phone: string | null;
+      name: string | null; primary_color: string | null; document: string | null; phone: string | null; logo_url: string | null;
       proposal_tagline?: string | null; menu_notes_default?: string | null;
       extra_hour_enabled?: boolean | null; extra_hour_value?: number | null;
     } | null;
@@ -52,7 +53,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
     const groups = groupMenu(normalizeMenu(ev.buffet_menu));
     if (groups.length === 0) return NextResponse.json({ error: 'Adicione itens ao cardápio antes de gerar a proposta.' }, { status: 400 });
 
+    const logo = await fetchImage(brand?.logo_url, 'tenant-logos');
     const pdf = await buildEventMenuPdf({
+      logo,
       brandName: brand?.name || tenant.name || 'Buffet',
       brandColor: brand?.primary_color,
       brandDocument: brand?.document,
