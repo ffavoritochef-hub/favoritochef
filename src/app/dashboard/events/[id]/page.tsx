@@ -68,6 +68,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { deleteEvent } from '@/lib/events';
 import { EventExpenses } from '@/components/event/EventExpenses';
 import { EventMenu } from '@/components/event/EventMenu';
+import { EventPhotos } from '@/components/event/EventPhotos';
 import { applyTemplate, normalizeTemplate, templateSummary } from '@/lib/payment-template';
 
 const statusStyles: Record<string, string> = {
@@ -1130,6 +1131,9 @@ export default function EventDetailPage() {
         onOpenSchedule={openScheduleEditor}
         onChanged={() => fetchAll(true)}
       />
+
+      {/* FOTOS DOS PRATOS (vão no PDF da proposta de cardápio) */}
+      <EventPhotos eventId={eventId} initialPhotos={event.menu_photos} />
 
       {/* EQUIPE E DESPESAS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 lg:gap-5 w-full">

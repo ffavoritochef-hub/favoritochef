@@ -46,6 +46,8 @@ export type EventMenuProposal = {
   total: number;
   installments: { description: string; dueDate: string; percent: number | null; amount: number }[];
   notes: string[];
+  /** Fotos dos pratos já baixadas (JPG/PNG), com legenda opcional. */
+  photos?: { image: Buffer; caption: string }[];
 };
 
 /** PDF A4 da proposta de cardápio do evento, no mesmo modelo do resumo, separado por categoria. */
@@ -216,6 +218,45 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
       if (p.notes.length <= 12) ensure(60 + p.notes.length * 22);
       section('Observações', 0);
       p.notes.forEach(bullet);
+    }
+
+    // ---------- Fotos dos pratos ----------
+    const photos = p.photos || [];
+    if (photos.length > 0) {
+      doc.addPage();
+      sectionNo += 1;
+      const y0 = doc.y;
+      doc.roundedRect(L, y0, CW, 22, 5).fill(BRAND);
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(10.5)
+        .text(`${sectionNo}. FOTOS DOS PRATOS`, L + 10, y0 + 6.5, { width: CW - 20, characterSpacing: 0.6 });
+      const gap = 14;
+      const cellW = (CW - gap) / 2;
+      const imgH = cellW * 0.75;
+      const capH = 18;
+      const rowH = imgH + capH + gap;
+      let y = y0 + 34;
+      photos.forEach((ph, i) => {
+        const col = i % 2;
+        if (col === 0 && i > 0) y += rowH;
+        if (col === 0 && y + imgH + capH > doc.page.height - 60) {
+          doc.addPage();
+          y = doc.y;
+        }
+        const x = L + col * (cellW + gap);
+        doc.roundedRect(x, y, cellW, imgH, 6).fill(SOFT);
+        try {
+          doc.save();
+          doc.roundedRect(x, y, cellW, imgH, 6).clip();
+          doc.image(ph.image, x, y, { cover: [cellW, imgH], align: 'center', valign: 'center' });
+          doc.restore();
+        } catch {
+          doc.restore();
+        }
+        if (ph.caption) {
+          doc.fillColor(DARK).font('Helvetica').fontSize(9.5)
+            .text(ph.caption, x, y + imgH + 4, { width: cellW, align: 'center', lineBreak: false, ellipsis: true });
+        }
+      });
     }
 
     // Rodapé

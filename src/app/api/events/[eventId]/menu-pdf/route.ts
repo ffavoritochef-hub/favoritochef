@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isUuid, requireUser, userTenant } from '@/lib/server-supabase';
 import { buildEventMenuPdf } from '@/lib/event-menu-pdf';
 import { fetchImage } from '@/lib/proposal-pdf';
+import { normalizePhotos } from '@/lib/event-photos';
 import { groupMenu, missingMenuColumn, eventDuration, normalizeMenu, personPricing, resolveProposalInfo, splitLines, teamRoles } from '@/lib/event-menu';
 
 export const dynamic = 'force-dynamic';
@@ -40,6 +41,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
       address: string | null; guest_count: number | null; buffet_menu: unknown; client: { name: string | null } | null;
       agreed_value: number | null; menu_notes?: string | null; extra_hour_enabled?: boolean | null; extra_hour_value?: number | null;
       price_per_person?: number | null; discount_per_person?: number | null; discount_label?: string | null;
+      menu_photos?: unknown;
     } | null;
     if (!ev) return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
 
@@ -54,9 +56,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
     const groups = groupMenu(normalizeMenu(ev.buffet_menu));
     if (groups.length === 0) return NextResponse.json({ error: 'Adicione itens ao cardápio antes de gerar a proposta.' }, { status: 400 });
 
-    const logo = await fetchImage(brand?.logo_url, 'tenant-logos');
+    const photoList = normalizePhotos(ev.menu_photos);
+    const [logo, ...photoBufs] = await Promise.all([
+      fetchImage(brand?.logo_url, 'tenant-logos'),
+      ...photoList.map((ph) => fetchImage(ph.url, 'tenant-showcase')),
+    ]);
+    const photos = photoList
+      .map((ph, i) => ({ image: photoBufs[i], caption: ph.caption }))
+      .filter((ph): ph is { image: Buffer; caption: string } => !!ph.image);
     const pdf = await buildEventMenuPdf({
       logo,
+      photos,
       brandName: brand?.name || tenant.name || 'Buffet',
       brandColor: brand?.primary_color,
       brandDocument: brand?.document,
