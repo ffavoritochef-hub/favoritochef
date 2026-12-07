@@ -1121,7 +1121,14 @@ export default function EventDetailPage() {
         teamCount={employees.length}
         installmentsCount={installments.length}
         agreedValue={totals.agreed}
+        guestCount={Number(event.guest_count || 0)}
+        startTime={event.start_time}
+        endTime={event.end_time}
+        initialPrice={event.price_per_person}
+        initialDiscount={event.discount_per_person}
+        initialDiscountLabel={event.discount_label}
         onOpenSchedule={openScheduleEditor}
+        onChanged={() => fetchAll(true)}
       />
 
       {/* EQUIPE E DESPESAS */}

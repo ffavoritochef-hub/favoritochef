@@ -34,6 +34,10 @@ export type EventMenuProposal = {
     address: string;
   };
   groups: { category: MenuCategory; items: string[] }[];
+  /** Ex.: "4 horas" (calculada do horário). Vazio = não mostra. */
+  duration: string;
+  /** Preço por pessoa com desconto; null = não mostra. */
+  pricing: { price: number; discount: number; discountLabel: string; final: number; guests: number; total: number } | null;
   /** Equipe do evento: quantidade e resumo das funções. */
   team: { count: number; roles: string };
   /** 0 = buffet não cobra hora adicional (não aparece). */
@@ -168,6 +172,7 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
     if (p.team.count > 0 || p.extraHourValue > 0 || p.event.time) {
       section('Equipe e horário', 0);
       if (p.event.time) row('Horário do evento', p.event.time);
+      if (p.duration) row('Duração do evento', p.duration, { bold: true });
       if (p.team.count > 0) {
         row('Equipe de atendimento', `${p.team.count} ${p.team.count === 1 ? 'funcionário' : 'funcionários'}`, { bold: true });
         if (p.team.roles) {
@@ -179,9 +184,23 @@ export async function buildEventMenuPdf(p: EventMenuProposal): Promise<Buffer> {
     }
 
     // ---------- Investimento e pagamento ----------
-    if (p.total > 0 || p.installments.length > 0) {
+    if (p.total > 0 || p.installments.length > 0 || p.pricing) {
       section('Investimento e forma de pagamento', 0);
-      if (p.total > 0) row('Valor total do evento', brl(p.total), { bold: true, size: 12, color: GREEN });
+      const pr = p.pricing;
+      if (pr) {
+        row('Preço por pessoa', brl(pr.price));
+        if (pr.discount > 0) {
+          row(`Desconto por pessoa${pr.discountLabel ? ` (${pr.discountLabel})` : ''}`, `- ${brl(pr.discount)}`, { color: '#B91C1C' });
+          row('Preço final por pessoa', brl(pr.final), { bold: true, color: BRAND });
+        }
+        if (pr.guests > 0) {
+          row(`${pr.guests} ${pr.guests === 1 ? 'convidado' : 'convidados'} × ${brl(pr.final)}`, brl(pr.total), { bold: !(p.total > 0) || p.total === pr.total, color: GREEN, size: 11 });
+        }
+      }
+      // valor fechado: se igual ao calculado por pessoa, não repete
+      if (p.total > 0 && !(pr && pr.guests > 0 && Math.abs(pr.total - p.total) < 0.01)) {
+        row('Valor total do evento', brl(p.total), { bold: true, size: 12, color: GREEN });
+      }
       if (p.installments.length > 0) {
         doc.moveDown(0.3);
         p.installments.forEach((i) => {

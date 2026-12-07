@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { isUuid, requireUser, userTenant } from '@/lib/server-supabase';
 import { buildEventMenuPdf } from '@/lib/event-menu-pdf';
 import { fetchImage } from '@/lib/proposal-pdf';
-import { groupMenu, missingMenuColumn, normalizeMenu, resolveProposalInfo, splitLines, teamRoles } from '@/lib/event-menu';
+import { groupMenu, missingMenuColumn, eventDuration, normalizeMenu, personPricing, resolveProposalInfo, splitLines, teamRoles } from '@/lib/event-menu';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
       name: string | null; type: string | null; date: string | null; start_time: string | null; end_time: string | null;
       address: string | null; guest_count: number | null; buffet_menu: unknown; client: { name: string | null } | null;
       agreed_value: number | null; menu_notes?: string | null; extra_hour_enabled?: boolean | null; extra_hour_value?: number | null;
+      price_per_person?: number | null; discount_per_person?: number | null; discount_label?: string | null;
     } | null;
     if (!ev) return NextResponse.json({ error: 'Evento não encontrado.' }, { status: 404 });
 
@@ -72,6 +73,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ eventId:
         address: (ev.address || '').trim(),
       },
       groups,
+      duration: eventDuration(ev.start_time, ev.end_time),
+      pricing: (() => {
+        const pr = personPricing(Number(ev.price_per_person || 0), Number(ev.discount_per_person || 0), Number(ev.guest_count || 0));
+        return pr ? { ...pr, discountLabel: (ev.discount_label || '').trim() } : null;
+      })(),
       team: { count: team.length, roles: teamRoles(team) },
       extraHourValue: info.extraHourEnabled ? info.extraHourValue : 0,
       total: Number(ev.agreed_value || 0),

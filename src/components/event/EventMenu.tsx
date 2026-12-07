@@ -8,7 +8,9 @@ import {
   type MenuItem,
   groupMenu,
   missingMenuColumn,
+  eventDuration,
   normalizeMenu,
+  personPricing,
   resolveProposalInfo,
 } from '@/lib/event-menu';
 import { useTenant } from '@/contexts/TenantContext';
@@ -35,7 +37,15 @@ interface Props {
   teamCount: number;
   installmentsCount: number;
   agreedValue: number;
+  guestCount: number;
+  startTime?: string | null;
+  endTime?: string | null;
+  initialPrice?: number | null;
+  initialDiscount?: number | null;
+  initialDiscountLabel?: string | null;
   onOpenSchedule: () => void;
+  /** Recarrega o evento (após mudar o valor fechado). */
+  onChanged: () => void;
 }
 
 const textareaCls =
@@ -60,7 +70,14 @@ export function EventMenu({
   teamCount,
   installmentsCount,
   agreedValue,
+  guestCount,
+  startTime,
+  endTime,
+  initialPrice,
+  initialDiscount,
+  initialDiscountLabel,
   onOpenSchedule,
+  onChanged,
 }: Props) {
   const [items, setItems] = useState<MenuItem[]>(() => normalizeMenu(initialMenu));
   const [category, setCategory] = useState<MenuCategory>(MENU_CATEGORIES[0]);
@@ -78,35 +95,88 @@ export function EventMenu({
   const [notes, setNotes] = useState(initialInfo.notes);
   const [hourOn, setHourOn] = useState(initialInfo.extraHourEnabled);
   const [extraHour, setExtraHour] = useState(formatMoneyInput(initialInfo.extraHourValue));
-  const [saved, setSaved] = useState({ notes: initialInfo.notes, on: initialInfo.extraHourEnabled, hour: initialInfo.extraHourValue });
+  const [price, setPrice] = useState(formatMoneyInput(Number(initialPrice || 0)));
+  const [discount, setDiscount] = useState(formatMoneyInput(Number(initialDiscount || 0)));
+  const [discountLabel, setDiscountLabel] = useState(initialDiscountLabel || '');
+  const [saved, setSaved] = useState({
+    notes: initialInfo.notes,
+    on: initialInfo.extraHourEnabled,
+    hour: initialInfo.extraHourValue,
+    price: Number(initialPrice || 0),
+    discount: Number(initialDiscount || 0),
+    discountLabel: (initialDiscountLabel || '').trim(),
+  });
   const [savingInfo, setSavingInfo] = useState(false);
+  const [applyingTotal, setApplyingTotal] = useState(false);
   const infoDirty =
-    notes.trim() !== saved.notes.trim() || hourOn !== saved.on || parseMoney(extraHour) !== saved.hour;
+    notes.trim() !== saved.notes.trim() ||
+    hourOn !== saved.on ||
+    parseMoney(extraHour) !== saved.hour ||
+    parseMoney(price) !== saved.price ||
+    parseMoney(discount) !== saved.discount ||
+    discountLabel.trim() !== saved.discountLabel;
+  const duration = eventDuration(startTime, endTime);
+  const pricing = personPricing(parseMoney(price), parseMoney(discount), guestCount);
 
   async function saveInfo(silent = false) {
-    const next = { notes: notes.trim(), on: hourOn, hour: parseMoney(extraHour) };
+    const next = {
+      notes: notes.trim(),
+      on: hourOn,
+      hour: parseMoney(extraHour),
+      price: parseMoney(price),
+      discount: parseMoney(discount),
+      discountLabel: discountLabel.trim(),
+    };
     if (next.on && !(next.hour > 0)) {
       toast.error('Informe o valor da hora adicional ou desmarque a opção.');
+      return false;
+    }
+    if (next.discount > 0 && next.discount > next.price) {
+      toast.error('O desconto por pessoa não pode ser maior que o preço por pessoa.');
       return false;
     }
     setSavingInfo(true);
     const { error } = await supabase
       .from('events')
-      .update({ menu_notes: next.notes, extra_hour_enabled: next.on, extra_hour_value: next.hour || null })
+      .update({
+        menu_notes: next.notes,
+        extra_hour_enabled: next.on,
+        extra_hour_value: next.hour || null,
+        price_per_person: next.price || null,
+        discount_per_person: next.discount || null,
+        discount_label: next.discountLabel || null,
+      })
       .eq('id', eventId);
     setSavingInfo(false);
     if (error) {
       toast.error(
         missingMenuColumn(error.message)
-          ? 'Falta aplicar a migração 0019 (dados da proposta de cardápio) no Supabase.'
+          ? 'Falta aplicar as migrações 0019 e 0021 (dados da proposta de cardápio) no Supabase.'
           : 'Erro ao salvar: ' + error.message,
       );
       return false;
     }
     setSaved(next);
     setExtraHour(formatMoneyInput(next.hour));
+    setPrice(formatMoneyInput(next.price));
+    setDiscount(formatMoneyInput(next.discount));
     if (!silent) toast.success('Dados da proposta salvos.');
     return true;
+  }
+
+  /** Troca o valor fechado do evento pelo total calculado por pessoa. */
+  async function useAsAgreed() {
+    if (!pricing || !(pricing.total > 0)) return;
+    if (infoDirty && !(await saveInfo(true))) return;
+    setApplyingTotal(true);
+    const { error } = await supabase.from('events').update({ agreed_value: pricing.total }).eq('id', eventId);
+    setApplyingTotal(false);
+    if (error) {
+      toast.error('Erro ao atualizar o valor fechado: ' + error.message);
+      return;
+    }
+    toast.success(`Valor fechado atualizado para ${formatCurrency(pricing.total)}.`);
+    onChanged();
   }
 
   async function save(next: MenuItem[]) {
@@ -351,6 +421,74 @@ export function EventMenu({
                 {installmentsCount ? 'Editar cronograma' : 'Montar cronograma'}
               </button>
             </div>
+          </div>
+          <div className="rounded-xl border border-border bg-white p-3 space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Preço por pessoa</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="price_pp">Preço (R$)</Label>
+                <Input
+                  id="price_pp"
+                  inputMode="decimal"
+                  placeholder="Ex.: 90,00"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  className="h-11 rounded-xl lg:h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="discount_pp">Desconto (R$)</Label>
+                <Input
+                  id="discount_pp"
+                  inputMode="decimal"
+                  placeholder="Ex.: 20,00"
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value)}
+                  className="h-11 rounded-xl lg:h-10"
+                />
+              </div>
+              <div className="col-span-2 space-y-1.5">
+                <Label htmlFor="discount_label">Motivo do desconto</Label>
+                <Input
+                  id="discount_label"
+                  maxLength={80}
+                  placeholder="Ex.: Indicação ou primeiro evento"
+                  value={discountLabel}
+                  onChange={(e) => setDiscountLabel(e.target.value)}
+                  className="h-11 rounded-xl lg:h-10"
+                />
+              </div>
+            </div>
+            {pricing && (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                <p className="text-slate-700">
+                  Preço final <b>{formatCurrency(pricing.final)}</b> por pessoa
+                  {guestCount > 0 ? (
+                    <>
+                      {' '}× {guestCount} convidados = <b className="text-success">{formatCurrency(pricing.total)}</b>
+                    </>
+                  ) : (
+                    <span className="text-warning"> (informe os convidados no evento para calcular o total)</span>
+                  )}
+                </p>
+                {guestCount > 0 && Math.abs(pricing.total - agreedValue) >= 0.01 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={applyingTotal || savingInfo}
+                    onClick={useAsAgreed}
+                    className="rounded-lg font-semibold"
+                  >
+                    {applyingTotal && <Loader2 className="size-4 animate-spin" />}
+                    Usar como valor fechado
+                  </Button>
+                )}
+              </div>
+            )}
+            <p className="text-xs text-slate-500">
+              Duração do evento (pelo horário): <b>{duration || 'informe início e término no evento'}</b>
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="menu_notes">Frases / observações (uma por linha)</Label>

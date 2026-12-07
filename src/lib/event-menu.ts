@@ -33,7 +33,7 @@ export function groupMenu(items: MenuItem[]): { category: MenuCategory; items: s
 
 /** Erro do PostgREST quando a migração 0018/0019 ainda não foi aplicada. */
 export function missingMenuColumn(message: string | undefined) {
-  return !!message && /(buffet_menu|menu_notes|extra_hour|proposal_tagline)/i.test(message) && /column|schema/i.test(message);
+  return !!message && /(buffet_menu|menu_notes|extra_hour|proposal_tagline|price_per_person|discount_)/i.test(message) && /column|schema/i.test(message);
 }
 
 type ProposalDefaults = {
@@ -69,4 +69,28 @@ export function teamRoles(roles: (string | null | undefined)[]): string {
     if (k) count.set(k, (count.get(k) || 0) + 1);
   });
   return [...count.entries()].map(([r, n]) => `${n} ${r}`).join('  ·  ');
+}
+
+/** Duração entre início e fim (vira o dia se o fim for menor). Ex.: "4 horas", "4h30". Sem horário: ''. */
+export function eventDuration(start: string | null | undefined, end: string | null | undefined): string {
+  const toMin = (t: string | null | undefined) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(t || '');
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const a = toMin(start);
+  const b = toMin(end);
+  if (a === null || b === null || a === b) return '';
+  const total = b > a ? b - a : b + 1440 - a;
+  const h = Math.floor(total / 60);
+  const min = total % 60;
+  if (min === 0) return `${h} ${h === 1 ? 'hora' : 'horas'}`;
+  return h > 0 ? `${h}h${String(min).padStart(2, '0')}` : `${min} minutos`;
+}
+
+/** Preço por pessoa com desconto. Sem preço: null (não aparece na proposta). */
+export function personPricing(price: number, discount: number, guests: number) {
+  if (!(price > 0)) return null;
+  const d = Math.min(Math.max(0, discount || 0), price);
+  const final = Math.round((price - d) * 100) / 100;
+  return { price, discount: d, final, guests, total: Math.round(final * Math.max(0, guests) * 100) / 100 };
 }
